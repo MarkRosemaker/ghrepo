@@ -72,8 +72,9 @@ func TestCreateAndEditIssue(t *testing.T) {
 
 	for i, want := range []string{"first", "again"} {
 		var body struct {
-			Title, Body string
-			Labels      []string
+			Title  string   `json:"title"`
+			Body   string   `json:"body"`
+			Labels []string `json:"labels"`
 		}
 		if err := json.Unmarshal(rec.requests()[i].Body, &body); err != nil {
 			t.Fatal(err)

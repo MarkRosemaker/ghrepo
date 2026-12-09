@@ -1,3 +1,5 @@
+// Command sandbox is a scratch program for trying ghrepo against GitHub by
+// hand, with the token in GITHUB_TOKEN.
 package main
 
 import (
