@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -163,7 +164,7 @@ func TestPrefetchRepositories(t *testing.T) {
 
 			for i, req := range reqs {
 				q, _ := url.ParseQuery(req.Query)
-				if q.Get("page") != fmt.Sprint(i+1) || q.Get("per_page") != "100" {
+				if q.Get("page") != strconv.Itoa(i+1) || q.Get("per_page") != "100" {
 					t.Fatalf("request %d query = %q, want page=%d&per_page=100", i, req.Query, i+1)
 				}
 			}
