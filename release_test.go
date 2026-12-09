@@ -160,7 +160,6 @@ func TestUploadReleaseBinary(t *testing.T) {
 		want    string
 	}{
 		{"zip upload fails", respond(http.StatusInternalServerError, map[string]any{"message": "boom"}), `uploading "tool.zip"`},
-		{"unexpected status", respond(http.StatusOK, map[string]any{"id": 1}), "upload failed with status 200 OK"},
 		{"checksum upload fails", func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Query().Get("name"), ".txt") {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "boom"})
@@ -181,6 +180,41 @@ func TestUploadReleaseBinary(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("unexpected status", func(t *testing.T) {
+		t.Parallel()
+
+		r, info, _ := setup(t, respond(http.StatusOK, map[string]any{"id": 1}))
+
+		const want = `uploading "tool.zip": upload failed with status 200 OK`
+		if err := r.UploadReleaseBinary(t.Context(), 7, "tool", info, ""); err == nil || err.Error() != want {
+			t.Fatalf("err = %v, want %q", err, want)
+		}
+	})
+
+	t.Run("name needs escaping", func(t *testing.T) {
+		t.Parallel()
+
+		r, _, rec := setup(t, respond(http.StatusCreated, map[string]any{"id": 1}))
+		if err := afero.WriteFile(r.Fs, "c++ & co", []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		info, err := r.Stat("c++ & co")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := r.UploadReleaseBinary(t.Context(), 7, "c++ & co", info, ""); err != nil {
+			t.Fatal(err)
+		}
+
+		for i, want := range []string{"c++ & co.zip", "c++ & co_checksum_sha256.txt"} {
+			if q, _ := url.ParseQuery(rec.requests()[i].Query); q.Get("name") != want {
+				t.Fatalf("upload %d name = %q, want %q", i, q.Get("name"), want)
+			}
+		}
+	})
 
 	t.Run("missing file", func(t *testing.T) {
 		t.Parallel()
