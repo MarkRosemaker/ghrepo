@@ -11,7 +11,7 @@ commit, push, status, reset and clean), and the repository on GitHub: its
 description and topics, its releases and their binaries, and its issues, found
 by their text and labels, opened, edited and closed, with the labels they need
 created.
-`ExecCommand` runs a command in the clone.
+`ExecCommand` runs a command in the clone, and `ExecCommandEnv` with variables added to its environment.
 
 ## Additional Information
 

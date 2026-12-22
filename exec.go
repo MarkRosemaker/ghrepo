@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -34,8 +35,17 @@ func (e ExecError) Unwrap() error { return e.Err }
 // It returns the combined stdout + stderr as a string.
 // The command name and arguments are passed separately (like exec.Command).
 func (r *Repository) ExecCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return r.ExecCommandEnv(ctx, nil, name, args...)
+}
+
+// ExecCommandEnv is ExecCommand with env, each "KEY=value", added to this process's environment; env's value wins.
+func (r *Repository) ExecCommandEnv(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = r.path
+
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
