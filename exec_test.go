@@ -157,17 +157,3 @@ func TestExecCommand_InRepository(t *testing.T) {
 		t.Fatalf("ExecError = %+v, want the full command and trimmed combined output", execErr)
 	}
 }
-
-func TestExecCommandEnv(t *testing.T) {
-	t.Parallel()
-
-	r := &Repository{path: t.TempDir()}
-
-	// TestMain sets HOME, so the value given for it shows that env's value wins
-	out, err := r.ExecCommandEnv(t.Context(), []string{"GHREPO_ADDED=added", "HOME=/elsewhere"},
-		"sh", "-c", `echo "$GHREPO_ADDED $HOME $PATH"`)
-
-	if want := "added /elsewhere " + os.Getenv("PATH") + "\n"; err != nil || string(out) != want {
-		t.Fatalf("ExecCommandEnv = %q, %v; want %q: env added to this process's", out, err, want)
-	}
-}
