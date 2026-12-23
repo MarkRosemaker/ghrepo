@@ -320,7 +320,7 @@ func TestNewRepository_CreateOnGitHub(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if body["name"] != "n" || body["visibility"] != "private" {
+			if body["name"] != "n" || body["visibility"] != "private" || body["private"] != true {
 				t.Fatalf("create body = %v, want a private repository named n", body)
 			}
 
@@ -434,6 +434,88 @@ func TestNewRepository_Clone(t *testing.T) {
 
 	if got := r.remote.Config().URLs[0]; got != s.remoteURL("o", "n") {
 		t.Fatalf("origin = %q", got)
+	}
+}
+
+func TestNewRepository_OtherDefaultBranch(t *testing.T) {
+	t.Parallel()
+
+	const develop = plumbing.ReferenceName("refs/heads/develop")
+
+	t.Run("clone", func(t *testing.T) {
+		t.Parallel()
+
+		s, _ := newTestService(t, nil)
+
+		origin, err := git.PlainOpen(newOrigin(t, s, "o", "n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		h, err := origin.Head()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, ref := range []*plumbing.Reference{
+			plumbing.NewHashReference(develop, h.Hash()),
+			plumbing.NewSymbolicReference(plumbing.HEAD, develop),
+		} {
+			if err := origin.Storer.SetReference(ref); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		base := t.TempDir()
+
+		for _, state := range []string{"cloned", "opened again"} {
+			// GitHub's answer does not name the default branch, so the clone has to
+			r, err := s.NewRepository(t.Context(), "o", "n",
+				WithBaseDir(base), MakeDirAll, CloneGit, WithGithubRepo(&github.Repository{}))
+			if err != nil {
+				t.Fatalf("%s: %v", state, err)
+			}
+
+			if on, err := r.IsDefaultBranch(); err != nil || !on || r.defaultBranch != develop {
+				t.Fatalf("%s: default branch = %q, on it: %v, %v", state, r.defaultBranch, on, err)
+			}
+
+			if ref, err := r.gitrepo.Reference(plumbing.Main, true); err == nil {
+				t.Fatalf("%s: a branch main was made: %v", state, ref)
+			}
+		}
+	})
+
+	t.Run("init", func(t *testing.T) {
+		t.Parallel()
+
+		s, _ := newTestService(t, nil, WithBaseDir(t.TempDir()), MakeDirAll, InitGit, CreateRemote,
+			WithGithubRepo(&github.Repository{DefaultBranch: new("develop")}))
+
+		for _, state := range []string{"made", "opened again"} {
+			r, err := s.NewRepository(t.Context(), "o", "n")
+			if err != nil {
+				t.Fatalf("%s: %v", state, err)
+			}
+
+			if state == "made" {
+				commitFile(t, r.gitrepo, r.path, "a.txt")
+			}
+
+			if on, err := r.IsDefaultBranch(); err != nil || !on {
+				t.Fatalf("%s: default branch = %q, on it: %v, %v", state, r.defaultBranch, on, err)
+			}
+		}
+	})
+}
+
+// GitHub's answer can lack any field.
+func TestRepository_NothingKnown(t *testing.T) {
+	t.Parallel()
+
+	r := &Repository{github: &github.Repository{}}
+	if r.Archived() || r.Description() != "" || len(r.Topics()) != 0 {
+		t.Fatalf("got %v, %q, %v", r.Archived(), r.Description(), r.Topics())
 	}
 }
 
