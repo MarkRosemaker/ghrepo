@@ -109,14 +109,17 @@ func (s *Service) NewRepository(ctx context.Context, owner, name string, opts ..
 			if err != nil {
 				return nil, err
 			}
-
-			if err := recordDefaultBranch(r.gitrepo); err != nil {
-				return nil, fmt.Errorf("recording the default branch: %w", err)
-			}
 		} else if cfg.initGit {
-			r.gitrepo, err = git.PlainInit(path, false, git.WithDefaultBranch(
-				plumbing.NewBranchReferenceName(cmp.Or(r.github.GetDefaultBranch(), "main")),
-			))
+			initOpts := []git.InitOption{}
+			if defaultBranch := r.github.GetDefaultBranch(); defaultBranch != "" {
+				initOpts = append(initOpts, git.WithDefaultBranch(
+					plumbing.NewBranchReferenceName(defaultBranch),
+				))
+			} else {
+				initOpts = append(initOpts, git.WithDefaultBranch(plumbing.Main))
+			}
+
+			r.gitrepo, err = git.PlainInit(path, false, initOpts...)
 			if err != nil {
 				return nil, fmt.Errorf("failed to init git repo at %s: %w", path, err)
 			}
@@ -129,9 +132,21 @@ func (s *Service) NewRepository(ctx context.Context, owner, name string, opts ..
 		return nil, err
 	}
 
-	r.defaultBranch, err = getDefaultBranch(r.gitrepo, r.github.GetDefaultBranch())
+	r.defaultBranch, err = getDefaultBranch(r.gitrepo)
 	if err != nil {
-		return nil, err
+		if !cfg.cloneGit || !errors.Is(err, errNoDefaultBranch) {
+			return nil, err
+		}
+
+		// Initialize the default branch
+		if err := r.worktree.Checkout(&git.CheckoutOptions{
+			Branch: plumbing.Main,
+			Create: true,
+		}); err != nil {
+			return nil, fmt.Errorf("failed to create default branch: %w", err)
+		}
+
+		r.defaultBranch = plumbing.Main
 	}
 
 	// Make sure we have a remote

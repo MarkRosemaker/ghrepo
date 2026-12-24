@@ -1,7 +1,6 @@
 package ghrepo
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -91,7 +90,7 @@ func (r *Repository) IsDefaultBranch() (bool, error) {
 	return h.Name() == r.defaultBranch, nil
 }
 
-// CheckoutDefault checks out the default branch.
+// CheckoutDefault checks out the default branch (either main or master).
 func (r *Repository) CheckoutDefault() error {
 	return r.worktree.Checkout(&git.CheckoutOptions{
 		Branch: r.defaultBranch,
@@ -146,22 +145,7 @@ func (r *Repository) Pull(ctx context.Context) error {
 
 var errNoDefaultBranch = errors.New("no default branch found")
 
-// recordDefaultBranch notes the branch that a fresh clone is on as the remote's default, as git's own clone does and
-// go-git's does not.
-func recordDefaultBranch(r *git.Repository) error {
-	h, err := r.Head()
-	if err != nil || !h.Name().IsBranch() {
-		return err
-	}
-
-	return r.Storer.SetReference(plumbing.NewSymbolicReference(
-		plumbing.NewRemoteReferenceName(remoteName, "HEAD"),
-		plumbing.NewRemoteReferenceName(remoteName, h.Name().Short()),
-	))
-}
-
-// getDefaultBranch finds the default branch, onGitHub being the one GitHub names, or empty where that is not known.
-func getDefaultBranch(r *git.Repository, onGitHub string) (plumbing.ReferenceName, error) {
+func getDefaultBranch(r *git.Repository) (plumbing.ReferenceName, error) {
 	// Check remote's default branch (origin/HEAD if valid)
 	if ref, err := r.Reference(plumbing.NewRemoteReferenceName("origin", "HEAD"), true); err == nil {
 		if short, ok := strings.CutPrefix(refString(ref), "refs/remotes/origin/"); ok {
@@ -171,20 +155,15 @@ func getDefaultBranch(r *git.Repository, onGitHub string) (plumbing.ReferenceNam
 		return "", err
 	}
 
-	// Check if head is missing, pragmatically assume "main" unless GitHub names another
+	// Check if head is missing, pragmatically assume "main"
 	if _, err := r.Head(); errors.Is(err, plumbing.ErrReferenceNotFound) {
-		return plumbing.NewBranchReferenceName(cmp.Or(onGitHub, "main")), nil
+		return plumbing.Main, nil
 	} else if err != nil {
 		return "", err
 	}
 
-	// Fallback to the one GitHub names and common branches, where they exist
-	candidates := []plumbing.ReferenceName{plumbing.Main, plumbing.Master}
-	if onGitHub != "" {
-		candidates = slices.Insert(candidates, 0, plumbing.NewBranchReferenceName(onGitHub))
-	}
-
-	for _, candidate := range candidates {
+	// Fallback to existing common branches
+	for _, candidate := range []plumbing.ReferenceName{plumbing.Main, plumbing.Master} {
 		if _, err := r.Reference(candidate, true); err == nil {
 			return candidate, nil
 		} else if !errors.Is(err, plumbing.ErrReferenceNotFound) {

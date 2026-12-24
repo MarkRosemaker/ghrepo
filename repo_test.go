@@ -263,7 +263,7 @@ func TestGetDefaultBranch(t *testing.T) {
 				t.Fatalf("init git repo: %v", err)
 			}
 
-			b, err := getDefaultBranch(r, "")
+			b, err := getDefaultBranch(r)
 			if err != nil {
 				stat := exec.CommandContext(t.Context(), "git", "status")
 				stat.Dir = dir
