@@ -228,6 +228,30 @@ func TestUploadReleaseBinary(t *testing.T) {
 	})
 }
 
+// TestUploadReleaseBinary_NoTempLeft is not parallel because it sets the directory for temporary files.
+func TestUploadReleaseBinary_NoTempLeft(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+
+	s, _ := newTestService(t, nil)
+	dir := t.TempDir()
+	r := &Repository{Fs: afero.NewBasePathFs(afero.NewOsFs(), dir), owner: "o", name: "n", s: s}
+
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// a directory opens, but reading it fails
+	if err := r.UploadReleaseBinary(t.Context(), 1, ".", info, ""); err == nil || !strings.Contains(err.Error(), "writing to zip") {
+		t.Fatalf("err = %v, want a failure to write the zip", err)
+	}
+
+	if left, err := filepath.Glob(filepath.Join(tmp, "n.zip*")); err != nil || len(left) != 0 {
+		t.Fatalf("left behind: %v, %v", left, err)
+	}
+}
+
 // TestUploadReleaseBinary_Quiet is not parallel because it swaps the log output.
 func TestUploadReleaseBinary_Quiet(t *testing.T) {
 	var logs bytes.Buffer

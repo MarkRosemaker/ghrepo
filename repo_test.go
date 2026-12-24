@@ -1,6 +1,7 @@
 package ghrepo
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -534,6 +535,55 @@ func TestPush(t *testing.T) {
 	}
 }
 
+func TestPush_CurrentBranchOnly(t *testing.T) {
+	t.Parallel()
+
+	s, _ := newTestService(t, nil)
+	r := cloneRepo(t, s)
+	checkoutNew(t, r, "private-work")
+	commitFile(t, r.gitrepo, r.path, "wip.txt")
+
+	if err := r.CheckoutDefault(); err != nil {
+		t.Fatal(err)
+	}
+
+	want := commitFile(t, r.gitrepo, r.path, "done.txt")
+	if err := r.Push(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	origin, err := git.PlainOpen(filepath.Join(s.gitURL, "o", "n.git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ref, err := origin.Reference(plumbing.Main, true); err != nil || ref.Hash() != want {
+		t.Fatalf("origin main = %v, %v, want %s", ref, err, want)
+	}
+
+	if ref, err := origin.Reference(plumbing.NewBranchReferenceName("private-work"), true); err == nil {
+		t.Fatalf("the other branch was pushed: %v", ref)
+	}
+
+	if err := r.worktree.Checkout(&git.CheckoutOptions{Hash: want}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Push(t.Context()); err == nil || err.Error() != "push failed: not on a branch" {
+		t.Fatalf("err = %v, want push failed without a branch", err)
+	}
+}
+
+func checkoutNew(t *testing.T, r *Repository, branch string) {
+	t.Helper()
+
+	if err := r.worktree.Checkout(&git.CheckoutOptions{
+		Branch: plumbing.NewBranchReferenceName(branch), Create: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPull(t *testing.T) {
 	t.Parallel()
 
@@ -587,6 +637,36 @@ func TestPull(t *testing.T) {
 
 		if ok, _ := afero.Exists(r, "local.txt"); ok {
 			t.Fatal("the local commit should be discarded")
+		}
+	})
+
+	t.Run("own commits only", func(t *testing.T) {
+		t.Parallel()
+
+		s, _ := newTestService(t, nil)
+		r := cloneRepo(t, s)
+		want := commitFile(t, r.gitrepo, r.path, "local.txt")
+
+		if err := r.Pull(t.Context()); err != nil || head(t, r) != want {
+			t.Fatalf("Pull() = %v, head moved: %v", err, head(t, r) != want)
+		}
+	})
+
+	t.Run("diverged feature branch is kept", func(t *testing.T) {
+		t.Parallel()
+
+		s, _ := newTestService(t, nil)
+		r := cloneRepo(t, s)
+		checkoutNew(t, r, "feature")
+		want := commitFile(t, r.gitrepo, r.path, "local.txt")
+		pushFromElsewhere(t, r.remote.Config().URLs[0], "remote.txt")
+
+		if err := r.Pull(t.Context()); !errors.Is(err, git.ErrNonFastForwardUpdate) {
+			t.Fatalf("Pull() = %v, want %v", err, git.ErrNonFastForwardUpdate)
+		}
+
+		if head(t, r) != want {
+			t.Fatalf("head = %s, want the local commit %s", head(t, r), want)
 		}
 	})
 

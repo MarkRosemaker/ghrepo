@@ -320,7 +320,7 @@ func TestNewRepository_CreateOnGitHub(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if body["name"] != "n" || body["visibility"] != "private" {
+			if body["name"] != "n" || body["visibility"] != "private" || body["private"] != true {
 				t.Fatalf("create body = %v, want a private repository named n", body)
 			}
 
@@ -434,6 +434,16 @@ func TestNewRepository_Clone(t *testing.T) {
 
 	if got := r.remote.Config().URLs[0]; got != s.remoteURL("o", "n") {
 		t.Fatalf("origin = %q", got)
+	}
+}
+
+// GitHub's answer can lack any field.
+func TestRepository_NothingKnown(t *testing.T) {
+	t.Parallel()
+
+	r := &Repository{github: &github.Repository{}}
+	if r.Archived() || r.Description() != "" || len(r.Topics()) != 0 {
+		t.Fatalf("got %v, %q, %v", r.Archived(), r.Description(), r.Topics())
 	}
 }
 
