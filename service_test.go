@@ -290,17 +290,20 @@ func TestNewRepository_CreateOnGitHub(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name string
-		opts []Option
-		path string
+		name   string
+		opts   []Option
+		path   string
+		lookup int
 	}{
-		{"user", nil, "/user/repos"},
-		{"org", []Option{OwnerIsOrg}, "/orgs/o/repos"},
+		{"user", nil, "/user/repos", http.StatusNotFound},
+		{"org", []Option{OwnerIsOrg}, "/orgs/o/repos", http.StatusNotFound},
+		{"lookup forbidden", []Option{OwnerIsOrg}, "/orgs/o/repos", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			s, rec := newTestService(t, map[string]http.HandlerFunc{
+				"GET /repos/o/n":  respond(tc.lookup, map[string]any{"message": "no"}),
 				"POST " + tc.path: respond(http.StatusCreated, map[string]any{"name": "n", "private": true}),
 			})
 
@@ -382,6 +385,22 @@ func TestNewRepository_Errors(t *testing.T) {
 			opts:   []Option{MakeDirAll, InitGit, CreateRemote, CreateOnGitHub},
 			want:   "creating GitHub repository",
 			posts:  1,
+		},
+		{
+			name:   "lookup forbidden, not asked to create",
+			routes: map[string]http.HandlerFunc{"GET /repos/o/n": respond(http.StatusForbidden, map[string]any{"message": "no"})},
+			opts:   []Option{MakeDirAll, InitGit, CreateRemote},
+			want:   "getting GitHub repository",
+		},
+		{
+			name: "lookup forbidden, creation fails",
+			routes: map[string]http.HandlerFunc{
+				"GET /repos/o/n":   respond(http.StatusForbidden, map[string]any{"message": "no"}),
+				"POST /user/repos": respond(http.StatusUnprocessableEntity, map[string]any{"message": "name already exists"}),
+			},
+			opts:  []Option{MakeDirAll, InitGit, CreateRemote, CreateOnGitHub},
+			want:  "getting GitHub repository",
+			posts: 1,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
